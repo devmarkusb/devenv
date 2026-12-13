@@ -7,6 +7,7 @@ import concurrent.futures
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -315,9 +316,63 @@ def select_clang_tidy(install: bool) -> Path:
     return path
 
 
+def create_missing_compile_command_include_dirs(build_dir: Path) -> None:
+    """Create build-tree include directories referenced by compile_commands.json.
+
+    A configure-only run (no build step) leaves generated directories such as
+    AUTOMOC's ``<target>_autogen/include`` absent. clang-tidy treats the
+    resulting ``clang-diagnostic-missing-include-dirs`` as an error and aborts
+    the translation unit, so create the referenced directories beforehand.
+    Only paths inside the build directory are created.
+    """
+    compile_db = build_dir / "compile_commands.json"
+    if not compile_db.is_file():
+        return
+    try:
+        entries = json.loads(compile_db.read_text())
+    except (OSError, ValueError):
+        return
+    build_dir = build_dir.resolve()
+    for entry in entries:
+        arguments = entry.get("arguments")
+        if not isinstance(arguments, list):
+            command_text = entry.get("command")
+            if not isinstance(command_text, str):
+                continue
+            try:
+                arguments = shlex.split(command_text)
+            except ValueError:
+                continue
+        entry_dir = Path(entry.get("directory") or build_dir)
+        index = 0
+        while index < len(arguments):
+            arg = arguments[index]
+            path_text: str | None = None
+            if arg in ("-I", "-isystem", "/I"):
+                if index + 1 < len(arguments):
+                    path_text = arguments[index + 1]
+                    index += 1
+            elif arg.startswith("-isystem"):
+                path_text = arg[len("-isystem") :]
+            elif arg.startswith("-I"):
+                path_text = arg[len("-I") :]
+            elif arg.startswith("/I"):
+                path_text = arg[len("/I") :]
+            index += 1
+            if not path_text:
+                continue
+            candidate = Path(path_text)
+            if not candidate.is_absolute():
+                candidate = entry_dir / candidate
+            candidate = candidate.resolve()
+            if candidate.is_relative_to(build_dir) and not candidate.exists():
+                candidate.mkdir(parents=True, exist_ok=True)
+
+
 def configure(preset: str, cmake_extra: list[str]) -> None:
     command = ["cmake", "--preset", preset, *cmake_extra]
     run(command)
+    create_missing_compile_command_include_dirs(repo_root() / "build" / preset)
 
 
 def discover_extra_args_before() -> list[str]:
