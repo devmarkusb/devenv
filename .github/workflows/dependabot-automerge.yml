@@ -28,7 +28,8 @@ jobs:
           steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
           steps.metadata.outputs.update-type == 'security-update:semver-patch' ||
           steps.metadata.outputs.update-type == 'security-update:semver-minor' ||
-          steps.metadata.outputs.package-ecosystem == 'pre_commit'
+          steps.metadata.outputs.package-ecosystem == 'pre_commit' ||
+          steps.metadata.outputs.package-ecosystem == 'gitsubmodule'
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
