@@ -110,6 +110,19 @@ jobs:
         with:
           submodules: 'recursive'
           token: ${{ secrets.checkout_token || secrets.GITHUB_TOKEN }}
+      # The bemanproject CI images moved from Gentoo to Ubuntu
+      # (bemanproject/infra-containers@6844d7d) without shipping python3-dev;
+      # projects embedding Python (e.g. matplotlib-cpp) need the Python3
+      # Development components at CMake configure time.
+      - name: Install Python 3 development headers
+        if: matrix.presets.image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v apt-get >/dev/null 2>&1 && ! dpkg -s python3-dev >/dev/null 2>&1; then
+            apt-get update -qq
+            apt-get install -y -qq python3-dev
+          fi
       - name: Validate Nix+Conan matrix entry
         if: ${{ inputs.use_nix_conan }}
         shell: bash
